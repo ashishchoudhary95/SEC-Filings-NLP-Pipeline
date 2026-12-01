@@ -1,0 +1,46 @@
+version: "3.8"
+
+services:
+  # ── PostgreSQL ─────────────────────────────────────────────────────────
+  db:
+    image: postgres:15-alpine
+    container_name: sec_postgres
+    environment:
+      POSTGRES_DB:       sec_filings
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Streamlit dashboard ────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: sec_dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      DATABASE_URL:      postgresql://postgres:password@db:5432/sec_filings
+      OPENAI_API_KEY:    ${OPENAI_API_KEY:-}
+      USE_LOCAL_LLM:     ${USE_LOCAL_LLM:-false}
+      SEC_USER_AGENT:    ${SEC_USER_AGENT:-Your Name your@email.com}
+      CHROMA_DB_PATH:    /app/data/chroma_db
+      DUCKDB_PATH:       /app/data/sec_analytics.duckdb
+    volumes:
+      - ./data:/app/data          # persist downloaded data and DB
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
